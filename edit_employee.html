@@ -1,0 +1,133 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EMS - Edit Employee</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <nav class="navbar">
+        <div class="nav-brand">EMS Admin</div>
+
+        <div class="nav-links">
+            <a href="{{ url_for('home') }}">Home</a>
+            <a href="{{ url_for('admin') }}">Dashboard</a>
+            <a href="{{ url_for('logout') }}" class="logout-btn">Logout</a>
+        </div>
+    </nav>
+
+    <main class="dashboard-container">
+
+        <div class="welcome-section">
+            <div>
+                <h1>Edit Employee</h1>
+                <p>Update employee information below.</p>
+            </div>
+            <span class="role-badge">Administrator</span>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert {{ category }}">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <section class="dashboard-card edit-card">
+
+            <form method="POST"
+                  action="{{ url_for('edit_employee', id=employee.id) }}"
+                  class="employee-form">
+
+                <div class="form-group">
+                    <label for="name">Full Name</label>
+                    <input
+                        type="text"
+                        id="name"
+                        name="name"
+                        value="{{ employee.name }}"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        value="{{ employee.email }}"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="phone">Mobile Number</label>
+                    <input
+                        type="tel"
+                        id="phone"
+                        name="phone"
+                        value="{{ employee.phone or '' }}"
+                        pattern="[0-9]{10}"
+                        maxlength="10"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="department">Department</label>
+                    <select id="department" name="department" required>
+                        <option value="IT" {% if employee.department == 'IT' %}selected{% endif %}>IT</option>
+                        <option value="HR" {% if employee.department == 'HR' %}selected{% endif %}>HR</option>
+                        <option value="Finance" {% if employee.department == 'Finance' %}selected{% endif %}>Finance</option>
+                        <option value="Sales" {% if employee.department == 'Sales' %}selected{% endif %}>Sales</option>
+                        <option value="Marketing" {% if employee.department == 'Marketing' %}selected{% endif %}>Marketing</option>
+                        <option value="Cybersecurity" {% if employee.department == 'Cybersecurity' %}selected{% endif %}>Cybersecurity</option>
+                        <option value="Operations" {% if employee.department == 'Operations' %}selected{% endif %}>Operations</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="designation">Designation</label>
+                    <input
+                        type="text"
+                        id="designation"
+                        name="designation"
+                        value="{{ employee.designation or '' }}"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="joining_date">Date of Joining</label>
+                    <input
+                        type="date"
+                        id="joining_date"
+                        name="joining_date"
+                        value="{{ employee.joining_date }}"
+                        required
+                    >
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="primary-btn">
+                        Update Employee
+                    </button>
+
+                    <a href="{{ url_for('admin') }}" class="secondary-btn link-btn">
+                        Cancel
+                    </a>
+                </div>
+
+            </form>
+
+        </section>
+
+    </main>
+
+</body>
+</html>
