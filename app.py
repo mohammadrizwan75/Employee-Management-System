@@ -78,6 +78,7 @@ app.config["MAIL_DEFAULT_SENDER"] = (
 )
 
 app.config["MAIL_DEBUG"] = False
+app.config["MAIL_TIMEOUT"] = 10
 
 mail = Mail(app)
 
@@ -111,6 +112,8 @@ def get_connection():
 
 def send_email(to_email, subject, body):
 
+    import smtplib
+
     username = app.config["MAIL_USERNAME"]
     password = app.config["MAIL_PASSWORD"]
 
@@ -126,7 +129,18 @@ def send_email(to_email, subject, body):
             body=body
         )
 
-        mail.send(message)
+        with smtplib.SMTP(
+            app.config["MAIL_SERVER"],
+            app.config["MAIL_PORT"],
+            timeout=10
+        ) as server:
+
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(username, password)
+
+            server.send_message(message)
 
         print("Email sent successfully to:", to_email)
         return True
@@ -134,7 +148,6 @@ def send_email(to_email, subject, body):
     except Exception as error:
         print("GMAIL SMTP ERROR:", repr(error))
         return False
-
 
 # ==================================================
 # VALIDATION
