@@ -47,12 +47,10 @@ app = Flask(
 app.secret_key = os.getenv("FLASK_SECRET_KEY")
 
 if not app.secret_key:
-    raise RuntimeError("FLASK_SECRET_KEY is missing from .env")
+    raise RuntimeError("FLASK_SECRET_KEY is missing")
 
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-
-# Enable this when your production site uses HTTPS.
 app.config["SESSION_COOKIE_SECURE"] = (
     os.getenv("COOKIE_SECURE", "false").lower() == "true"
 )
@@ -66,31 +64,40 @@ app.config["MAIL_SERVER"] = "smtp.gmail.com"
 app.config["MAIL_PORT"] = 587
 app.config["MAIL_USE_TLS"] = True
 app.config["MAIL_USE_SSL"] = False
+
 app.config["MAIL_USERNAME"] = os.getenv(
     "MAIL_USERNAME", ""
 ).strip()
+
 app.config["MAIL_PASSWORD"] = os.getenv(
     "MAIL_PASSWORD", ""
 ).replace(" ", "")
+
 app.config["MAIL_DEFAULT_SENDER"] = (
     app.config["MAIL_USERNAME"] or None
 )
+
 app.config["MAIL_DEBUG"] = False
 
 mail = Mail(app)
 
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+ADMIN_EMAIL = os.getenv(
+    "ADMIN_EMAIL", ""
+).strip().lower()
 
 
 # ==================================================
-# MYSQL CONFIGURATION
+# MYSQL CONFIGURATION - AIVEN
 # ==================================================
 
 DB_CONFIG = {
-    "host": os.getenv("DB_HOST", "localhost"),
-    "user": os.getenv("DB_USER", "root"),
-    "password": os.getenv("DB_PASSWORD", ""),
-    "database": os.getenv("DB_NAME", "ems_db")
+    "host": os.getenv("DB_HOST"),
+    "port": int(os.getenv("DB_PORT", "10499")),
+    "user": os.getenv("DB_USER"),
+    "password": os.getenv("DB_PASSWORD"),
+    "database": os.getenv("DB_NAME", "defaultdb"),
+    "ssl_disabled": False,
+    "connection_timeout": 20
 }
 
 
@@ -108,7 +115,7 @@ def send_email(to_email, subject, body):
     password = app.config["MAIL_PASSWORD"]
 
     if not username or not password or not to_email:
-        print("SMTP ERROR: Email configuration or recipient missing.")
+        print("SMTP ERROR: Email configuration missing.")
         return False
 
     try:
@@ -180,129 +187,133 @@ def generate_temporary_password():
 
 
 # ==================================================
-# DATABASE INITIALIZATION
+# DATABASE INITIALIZATION - AIVEN
 # ==================================================
 
 def initialize_database():
 
-    # Connect without selecting a database first.
+    connection = None
+    cursor = None
 
-    connection = mysql.connector.connect(
-        host=DB_CONFIG["host"],
-        user=DB_CONFIG["user"],
-        password=DB_CONFIG["password"]
-    )
+    try:
 
-    cursor = connection.cursor()
+        # Connect directly to Aiven defaultdb.
+        # Do not try to create another database.
 
-    database_name = DB_CONFIG["database"]
+        connection = get_connection()
+        cursor = connection.cursor()
 
-    if not re.fullmatch(r"[A-Za-z0-9_]+", database_name):
-        raise RuntimeError("Invalid database name in .env")
+        # USERS TABLE
 
-    cursor.execute(
-        f"CREATE DATABASE IF NOT EXISTS `{database_name}`"
-    )
-
-    cursor.close()
-    connection.close()
-
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    # USERS TABLE
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            name VARCHAR(100) NOT NULL,
-            email VARCHAR(150) NOT NULL UNIQUE,
-            password VARCHAR(255) NOT NULL,
-            role ENUM('admin', 'employee') NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-
-    # EMPLOYEES TABLE
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS employees (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            user_id INT UNIQUE,
-            name VARCHAR(100) NOT NULL,
-            email VARCHAR(150) NOT NULL UNIQUE,
-            phone VARCHAR(10),
-            department VARCHAR(100),
-            designation VARCHAR(100),
-            joining_date DATE,
-            FOREIGN KEY (user_id)
-                REFERENCES users(id)
-                ON DELETE CASCADE
-        )
-    """)
-
-    # SINGLE-USE PASSWORD RESET TOKENS
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS password_reset_tokens (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            user_id INT NOT NULL,
-            token_hash CHAR(64) NOT NULL UNIQUE,
-            expires_at DATETIME NOT NULL,
-            used_at DATETIME NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (user_id)
-                REFERENCES users(id)
-                ON DELETE CASCADE
-        )
-    """)
-
-    connection.commit()
-
-    # Create initial admin only when credentials are configured.
-
-    admin_login_email = os.getenv(
-        "ADMIN_LOGIN_EMAIL", ""
-    ).strip().lower()
-
-    admin_initial_password = os.getenv(
-        "ADMIN_INITIAL_PASSWORD", ""
-    )
-
-    if admin_login_email and admin_initial_password:
-
-        if not valid_email(admin_login_email):
-            raise RuntimeError("Invalid ADMIN_LOGIN_EMAIL")
-
-        if not valid_password(admin_initial_password):
-            raise RuntimeError(
-                "ADMIN_INITIAL_PASSWORD must contain at least "
-                "8 characters, uppercase, lowercase, number "
-                "and special character."
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                email VARCHAR(150) NOT NULL UNIQUE,
+                password VARCHAR(255) NOT NULL,
+                role ENUM('admin', 'employee') NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
+        """)
 
-        cursor.execute(
-            "SELECT id FROM users WHERE email = %s",
-            (admin_login_email,)
+        # EMPLOYEES TABLE
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS employees (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT UNIQUE,
+                name VARCHAR(100) NOT NULL,
+                email VARCHAR(150) NOT NULL UNIQUE,
+                phone VARCHAR(10),
+                department VARCHAR(100),
+                designation VARCHAR(100),
+                joining_date DATE,
+                FOREIGN KEY (user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        # PASSWORD RESET TOKENS TABLE
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                token_hash CHAR(64) NOT NULL UNIQUE,
+                expires_at DATETIME NOT NULL,
+                used_at DATETIME NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.commit()
+
+        # INITIAL ADMIN CONFIGURATION
+
+        admin_login_email = os.getenv(
+            "ADMIN_LOGIN_EMAIL", ""
+        ).strip().lower()
+
+        admin_initial_password = os.getenv(
+            "ADMIN_INITIAL_PASSWORD", ""
         )
 
-        if cursor.fetchone() is None:
+        if admin_login_email and admin_initial_password:
+
+            if not valid_email(admin_login_email):
+                raise RuntimeError("Invalid ADMIN_LOGIN_EMAIL")
+
+            if not valid_password(admin_initial_password):
+                raise RuntimeError(
+                    "ADMIN_INITIAL_PASSWORD must contain at least "
+                    "8 characters, uppercase, lowercase, number "
+                    "and special character."
+                )
 
             cursor.execute("""
-                INSERT INTO users (name, email, password, role)
-                VALUES (%s, %s, %s, 'admin')
-            """, (
-                "System Administrator",
-                admin_login_email,
-                generate_password_hash(admin_initial_password)
-            ))
+                SELECT id FROM users WHERE email = %s
+            """, (admin_login_email,))
 
-            connection.commit()
+            if cursor.fetchone() is None:
 
-            print("Initial administrator account created.")
+                cursor.execute("""
+                    INSERT INTO users (
+                        name, email, password, role
+                    )
+                    VALUES (%s, %s, %s, 'admin')
+                """, (
+                    "System Administrator",
+                    admin_login_email,
+                    generate_password_hash(
+                        admin_initial_password
+                    )
+                ))
 
-    cursor.close()
-    connection.close()
+                connection.commit()
+
+                print("Initial administrator account created.")
+
+        print("EMS AIVEN DATABASE INITIALIZED SUCCESSFULLY")
+
+    except Error as error:
+
+        if connection:
+            connection.rollback()
+
+        print("DATABASE INITIALIZATION ERROR:", repr(error))
+        raise
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection:
+            connection.close()
 
 
 # ==================================================
@@ -386,6 +397,7 @@ def login(role):
         cursor = None
 
         try:
+
             connection = get_connection()
             cursor = connection.cursor(dictionary=True)
 
@@ -408,6 +420,7 @@ def login(role):
             )
 
         finally:
+
             if cursor:
                 cursor.close()
 
@@ -461,9 +474,7 @@ def register():
         designation = request.form.get(
             "designation", ""
         ).strip()
-        joining_date = request.form.get(
-            "joining_date", ""
-        )
+        joining_date = request.form.get("joining_date", "")
 
         if not all([
             name, email, password, confirm_password,
@@ -508,6 +519,7 @@ def register():
         cursor = None
 
         try:
+
             connection = get_connection()
             cursor = connection.cursor()
 
@@ -563,6 +575,7 @@ def register():
             return redirect(url_for("register"))
 
         finally:
+
             if cursor:
                 cursor.close()
 
@@ -646,6 +659,7 @@ def home():
     cursor = connection.cursor(dictionary=True)
 
     try:
+
         cursor.execute("""
             SELECT *
             FROM employees
@@ -782,6 +796,7 @@ def add_employee():
     cursor = None
 
     try:
+
         connection = get_connection()
         cursor = connection.cursor()
 
@@ -831,6 +846,7 @@ def add_employee():
         return redirect(url_for("admin"))
 
     finally:
+
         if cursor:
             cursor.close()
 
@@ -1106,6 +1122,7 @@ def forgot_password():
         cursor = None
 
         try:
+
             connection = get_connection()
             cursor = connection.cursor(dictionary=True)
 
@@ -1120,16 +1137,12 @@ def forgot_password():
 
             if user:
 
-                # Invalidate older unused tokens.
-
                 cursor.execute("""
                     UPDATE password_reset_tokens
                     SET used_at = NOW()
                     WHERE user_id = %s
                       AND used_at IS NULL
                 """, (user["id"],))
-
-                # Generate a random token.
 
                 token = secrets.token_urlsafe(32)
 
@@ -1191,13 +1204,12 @@ EMS Administration
             print("FORGOT PASSWORD ERROR:", repr(error))
 
         finally:
+
             if cursor:
                 cursor.close()
 
             if connection:
                 connection.close()
-
-        # Do not reveal whether an account exists.
 
         flash(
             "If an employee account exists for that email, "
@@ -1284,8 +1296,6 @@ def reset_password(token):
 
         try:
 
-            # Atomically use the token only once.
-
             cursor.execute("""
                 UPDATE password_reset_tokens
                 SET used_at = NOW()
@@ -1321,8 +1331,6 @@ def reset_password(token):
                     url_for("forgot_password")
                 )
 
-            # Invalidate any other outstanding reset links.
-
             cursor.execute("""
                 UPDATE password_reset_tokens
                 SET used_at = NOW()
@@ -1346,7 +1354,10 @@ def reset_password(token):
             connection.rollback()
 
             print("RESET PASSWORD ERROR:", repr(error))
-            flash("Could not reset password. Please try again.", "error")
+            flash(
+                "Could not reset password. Please try again.",
+                "error"
+            )
 
         finally:
             cursor.close()
@@ -1447,28 +1458,23 @@ def logout():
 
 
 # ==================================================
-# RUN APPLICATION
+# INITIALIZE DATABASE
+# ==================================================
+
+# Gunicorn imports this module, so initialization must
+# happen outside the __main__ block.
+
+initialize_database()
+
+
+# ==================================================
+# RUN APPLICATION LOCALLY
 # ==================================================
 
 if __name__ == "__main__":
 
-    try:
-
-        initialize_database()
-
-        print("\n===================================")
-        print("EMS DATABASE CONNECTED SUCCESSFULLY")
-        print("===================================")
-        print("Open: http://127.0.0.1:5000")
-        print("===================================\n")
-
-        app.run(
-            host="127.0.0.1",
-            port=int(os.getenv("PORT", 5000)),
-            debug=os.getenv("FLASK_DEBUG", "false").lower() == "true"
-        )
-
-    except Error as error:
-
-        print("MYSQL CONNECTION FAILED:", repr(error))
-        print("Check your MySQL configuration in .env")
+    app.run(
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", 5000)),
+        debug=False
+    )

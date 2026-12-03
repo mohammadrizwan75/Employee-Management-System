@@ -1,5 +1,8 @@
+
 Flask
 mysql-connector-python
+Flask-Mail
+python-dotenv
 openpyxl
+gunicorn
 Werkzeug
-Gunicorn
