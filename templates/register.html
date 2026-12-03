@@ -1,88 +1,150 @@
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>EMS - Employee Registration</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body class="auth-body">
 
     <div class="auth-container">
+
         <div class="auth-card register-card">
+
+            <!-- HEADER -->
 
             <div class="auth-header">
                 <h1>EMS</h1>
                 <p>Employee Management System</p>
             </div>
 
+
             <h2>Create Account</h2>
-            <p class="subtitle">Register as a new employee</p>
+
+            <p class="subtitle">
+                Register as a new employee
+            </p>
+
+
+            <!-- FLASH MESSAGES -->
 
             {% with messages = get_flashed_messages(with_categories=true) %}
-                {% if messages %}
-                    {% for category, message in messages %}
-                        <div class="alert {{ category }}">
-                            {{ message }}
-                        </div>
-                    {% endfor %}
-                {% endif %}
+
+                {% for category, message in messages %}
+
+                    <div class="alert {{ category }}">
+                        {{ message }}
+                    </div>
+
+                {% endfor %}
+
             {% endwith %}
 
-            <form method="POST" action="{{ url_for('register') }}" id="registerForm">
+
+            <!-- REGISTRATION FORM -->
+
+            <form method="POST"
+                  action="{{ url_for('register') }}"
+                  id="registerForm">
+
+                <!-- Add CSRF token here if using Flask-WTF -->
+
+
+                <!-- FULL NAME -->
 
                 <div class="form-group">
+
                     <label for="name">Full Name</label>
+
                     <input
                         type="text"
                         id="name"
                         name="name"
                         placeholder="Enter your full name"
+                        autocomplete="name"
                         required
                     >
+
                 </div>
 
+
+                <!-- EMAIL -->
+
                 <div class="form-group">
+
                     <label for="email">Email Address</label>
+
                     <input
                         type="email"
                         id="email"
                         name="email"
                         placeholder="Enter your email"
+                        autocomplete="email"
                         required
                     >
+
                 </div>
 
+
+                <!-- PASSWORD -->
+
                 <div class="form-group">
+
                     <label for="password">Create Password</label>
+
                     <input
                         type="password"
                         id="password"
                         name="password"
                         placeholder="Minimum 8 characters"
                         minlength="8"
+                        autocomplete="new-password"
+                        pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[@$!%*?&])[A-Za-z0-9@$!%*?&]{8,}"
+                        title="Password must contain uppercase, lowercase, number and special character."
                         required
                     >
+
                     <small>
-                        Use at least 8 characters, including uppercase,
+                        At least 8 characters with uppercase,
                         lowercase, a number and a special character.
                     </small>
+
                 </div>
 
+
+                <!-- CONFIRM PASSWORD -->
+
                 <div class="form-group">
-                    <label for="confirm_password">Confirm Password</label>
+
+                    <label for="confirm_password">
+                        Confirm Password
+                    </label>
+
                     <input
                         type="password"
                         id="confirm_password"
                         name="confirm_password"
                         placeholder="Re-enter your password"
+                        autocomplete="new-password"
                         required
                     >
+
                 </div>
 
+
+                <!-- MOBILE NUMBER -->
+
                 <div class="form-group">
+
                     <label for="phone">Mobile Number</label>
+
                     <input
                         type="tel"
                         id="phone"
@@ -90,14 +152,24 @@
                         placeholder="Enter 10-digit mobile number"
                         pattern="[0-9]{10}"
                         maxlength="10"
+                        minlength="10"
+                        inputmode="numeric"
                         required
                     >
+
                 </div>
 
+
+                <!-- DEPARTMENT -->
+
                 <div class="form-group">
+
                     <label for="department">Department</label>
+
                     <select id="department" name="department" required>
+
                         <option value="">Select Department</option>
+
                         <option value="IT">IT</option>
                         <option value="HR">HR</option>
                         <option value="Finance">Finance</option>
@@ -105,11 +177,18 @@
                         <option value="Marketing">Marketing</option>
                         <option value="Cybersecurity">Cybersecurity</option>
                         <option value="Operations">Operations</option>
+
                     </select>
+
                 </div>
 
+
+                <!-- DESIGNATION -->
+
                 <div class="form-group">
+
                     <label for="designation">Designation</label>
+
                     <input
                         type="text"
                         id="designation"
@@ -117,17 +196,27 @@
                         placeholder="Enter your designation"
                         required
                     >
+
                 </div>
 
+
+                <!-- JOINING DATE -->
+
                 <div class="form-group">
+
                     <label for="joining_date">Date of Joining</label>
+
                     <input
                         type="date"
                         id="joining_date"
                         name="joining_date"
                         required
                     >
+
                 </div>
+
+
+                <!-- SUBMIT -->
 
                 <button type="submit" class="primary-btn">
                     Create Account
@@ -135,14 +224,25 @@
 
             </form>
 
+
+            <!-- LOGIN LINK -->
+
             <p class="auth-footer">
                 Already have an account?
-                <a href="{{ url_for('login', role='employee') }}">Login here</a>
+
+                <a href="{{ url_for('login', role='employee') }}">
+                    Login here
+                </a>
             </p>
 
         </div>
+
     </div>
 
+
+    <!-- JAVASCRIPT -->
+
     <script src="{{ url_for('static', filename='script.js') }}"></script>
+
 </body>
 </html>

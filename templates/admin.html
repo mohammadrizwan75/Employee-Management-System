@@ -1,0 +1,296 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Admin Dashboard | EMS</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <!-- NAVIGATION -->
+
+    <nav class="navbar">
+
+        <div class="logo">EMS Admin Panel</div>
+
+        <div class="nav-links">
+            <a href="{{ url_for('admin') }}">Dashboard</a>
+            <a href="{{ url_for('logout') }}">Logout</a>
+        </div>
+
+    </nav>
+
+
+    <main class="admin-container">
+
+        <!-- PAGE HEADING -->
+
+        <div class="page-heading">
+
+            <div>
+                <h1>Admin Dashboard</h1>
+
+                <p>
+                    Welcome,
+                    {{ session.get('name', 'Administrator') }}
+                </p>
+            </div>
+
+            <a href="{{ url_for('download_excel') }}"
+               class="excel-btn">
+                Download Excel
+            </a>
+
+        </div>
+
+
+        <!-- FLASH MESSAGES -->
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+
+            {% for category, message in messages %}
+
+                <div class="alert flash-message {{ category }}">
+                    {{ message }}
+                </div>
+
+            {% endfor %}
+
+        {% endwith %}
+
+
+        <!-- STATISTICS -->
+
+        <div class="stats-grid">
+
+            <div class="stat-card">
+                <h3>Total Employees</h3>
+                <h2>{{ total_employees }}</h2>
+            </div>
+
+            <div class="stat-card">
+                <h3>Total Departments</h3>
+                <h2>{{ total_departments }}</h2>
+            </div>
+
+            <div class="stat-card">
+                <h3>Account Status</h3>
+                <h2 style="font-size:24px;">Active</h2>
+            </div>
+
+        </div>
+
+
+        <!-- ADD EMPLOYEE SECTION -->
+
+        <section class="section-card">
+
+            <div class="section-heading">
+
+                <h2>Add New Employee</h2>
+
+                <button type="button"
+                        class="primary-btn"
+                        id="showAddEmployee">
+
+                    + Add Employee
+
+                </button>
+
+            </div>
+
+
+            <form method="POST"
+                  action="{{ url_for('add_employee') }}"
+                  id="addEmployeeForm"
+                  class="admin-form hidden">
+
+                <!-- Add CSRF token here if using Flask-WTF -->
+
+                <input type="text"
+                       name="name"
+                       placeholder="Employee Name"
+                       required>
+
+                <input type="email"
+                       name="email"
+                       placeholder="Employee Email"
+                       required>
+
+                <input type="text"
+                       name="phone"
+                       placeholder="10 Digit Phone Number"
+                       maxlength="10"
+                       pattern="[0-9]{10}"
+                       required>
+
+                <input type="text"
+                       name="department"
+                       placeholder="Department"
+                       required>
+
+                <input type="text"
+                       name="designation"
+                       placeholder="Designation"
+                       required>
+
+                <input type="date"
+                       name="joining_date"
+                       required>
+
+                <button type="submit" class="primary-btn">
+                    Save Employee
+                </button>
+
+            </form>
+
+            <p class="password-note">
+                Employee account credentials should be shared securely.
+            </p>
+
+        </section>
+
+
+        <!-- EMPLOYEE MANAGEMENT -->
+
+        <section class="section-card">
+
+            <div class="section-heading">
+
+                <h2>Employee Management</h2>
+
+                <form method="GET"
+                      action="{{ url_for('admin') }}"
+                      class="search-form">
+
+                    <input type="text"
+                           name="search"
+                           placeholder="Search by name or department"
+                           value="{{ search }}">
+
+                    <button type="submit"
+                            class="primary-btn">
+                        Search
+                    </button>
+
+                    <a href="{{ url_for('admin') }}"
+                       class="reset-btn">
+                        Reset
+                    </a>
+
+                </form>
+
+            </div>
+
+
+            <!-- EMPLOYEE TABLE -->
+
+            <div class="table-wrapper">
+
+                <table class="employee-table">
+
+                    <thead>
+
+                        <tr>
+                            <th>ID</th>
+                            <th>Name</th>
+                            <th>Email</th>
+                            <th>Phone</th>
+                            <th>Department</th>
+                            <th>Designation</th>
+                            <th>Joining Date</th>
+                            <th>Actions</th>
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        {% for employee in employees %}
+
+                        <tr>
+
+                            <td>{{ employee['id'] }}</td>
+
+                            <td>{{ employee['name'] }}</td>
+
+                            <td>{{ employee['email'] }}</td>
+
+                            <td>{{ employee['phone'] }}</td>
+
+                            <td>{{ employee['department'] }}</td>
+
+                            <td>{{ employee['designation'] }}</td>
+
+                            <td>{{ employee['joining_date'] }}</td>
+
+                            <td>
+
+                                <div class="action-buttons">
+
+                                    <a href="{{ url_for('edit_employee', id=employee['id']) }}"
+                                       class="edit-btn">
+                                        Edit
+                                    </a>
+
+
+                                    <form method="POST"
+                                          action="{{ url_for('delete_employee', id=employee['id']) }}"
+                                          class="delete-form">
+
+                                        <!-- Add CSRF token here if using Flask-WTF -->
+
+                                        <button type="submit"
+                                                class="delete-btn">
+                                            Delete
+                                        </button>
+
+                                    </form>
+
+                                </div>
+
+                            </td>
+
+                        </tr>
+
+                        {% else %}
+
+                        <tr>
+
+                            <td colspan="8"
+                                style="text-align:center;">
+
+                                No employees found.
+
+                            </td>
+
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+
+</html>

@@ -3,10 +3,10 @@ import os
 import re
 import secrets
 import string
-import traceback
+import hashlib
 from io import BytesIO
+from datetime import datetime, timedelta
 from functools import wraps
-from datetime import date
 
 import mysql.connector
 from mysql.connector import Error
@@ -21,65 +21,70 @@ from werkzeug.security import (
     check_password_hash
 )
 
-from itsdangerous import (
-    URLSafeTimedSerializer,
-    SignatureExpired,
-    BadSignature
-)
-
 from flask_mail import Mail, Message
 from dotenv import load_dotenv
 from openpyxl import Workbook
 
 
-# =========================================
+# ==================================================
 # LOAD ENVIRONMENT VARIABLES
-# =========================================
+# ==================================================
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 
-# =========================================
+# ==================================================
 # FLASK CONFIGURATION
-# =========================================
+# ==================================================
 
 app = Flask(
     __name__,
-    template_folder=BASE_DIR,
-    static_folder=BASE_DIR,
-    static_url_path="/static"
+    template_folder=os.path.join(BASE_DIR, "templates"),
+    static_folder=os.path.join(BASE_DIR, "static")
 )
 
-app.secret_key = os.getenv(
-    "FLASK_SECRET_KEY",
-    "change-this-secret-before-deployment"
+app.secret_key = os.getenv("FLASK_SECRET_KEY")
+
+if not app.secret_key:
+    raise RuntimeError("FLASK_SECRET_KEY is missing from .env")
+
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
+# Enable this when your production site uses HTTPS.
+app.config["SESSION_COOKIE_SECURE"] = (
+    os.getenv("COOKIE_SECURE", "false").lower() == "true"
 )
 
 
-# =========================================
+# ==================================================
 # GMAIL SMTP CONFIGURATION
-# =========================================
+# ==================================================
 
 app.config["MAIL_SERVER"] = "smtp.gmail.com"
 app.config["MAIL_PORT"] = 587
 app.config["MAIL_USE_TLS"] = True
 app.config["MAIL_USE_SSL"] = False
-app.config["MAIL_USERNAME"] = os.getenv("MAIL_USERNAME", "").strip()
-app.config["MAIL_PASSWORD"] = os.getenv("MAIL_PASSWORD", "").replace(" ", "")
-app.config["MAIL_DEFAULT_SENDER"] = app.config["MAIL_USERNAME"]
+app.config["MAIL_USERNAME"] = os.getenv(
+    "MAIL_USERNAME", ""
+).strip()
+app.config["MAIL_PASSWORD"] = os.getenv(
+    "MAIL_PASSWORD", ""
+).replace(" ", "")
+app.config["MAIL_DEFAULT_SENDER"] = (
+    app.config["MAIL_USERNAME"] or None
+)
 app.config["MAIL_DEBUG"] = False
 
 mail = Mail(app)
 
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
 
-serializer = URLSafeTimedSerializer(app.secret_key)
 
-
-# =========================================
+# ==================================================
 # MYSQL CONFIGURATION
-# =========================================
+# ==================================================
 
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
@@ -93,22 +98,17 @@ def get_connection():
     return mysql.connector.connect(**DB_CONFIG)
 
 
-# =========================================
+# ==================================================
 # EMAIL FUNCTION
-# =========================================
+# ==================================================
 
 def send_email(to_email, subject, body):
 
     username = app.config["MAIL_USERNAME"]
     password = app.config["MAIL_PASSWORD"]
 
-    if not username or not password:
-        print("\nSMTP ERROR: Gmail credentials are missing.")
-        print("Check MAIL_USERNAME and MAIL_PASSWORD in .env")
-        return False
-
-    if not to_email:
-        print("\nSMTP ERROR: Recipient email is missing.")
+    if not username or not password or not to_email:
+        print("SMTP ERROR: Email configuration or recipient missing.")
         return False
 
     try:
@@ -121,126 +121,17 @@ def send_email(to_email, subject, body):
 
         mail.send(message)
 
-        print("\n===================================")
-        print("EMAIL SENT SUCCESSFULLY")
-        print("Recipient:", to_email)
-        print("Subject:", subject)
-        print("===================================\n")
-
+        print("Email sent successfully to:", to_email)
         return True
 
     except Exception as error:
-        print("\n===================================")
-        print("GMAIL SMTP ERROR")
-        print("Error type:", type(error).__name__)
-        print("Error details:", repr(error))
-        print("===================================")
-
-        traceback.print_exc()
-
+        print("GMAIL SMTP ERROR:", repr(error))
         return False
 
 
-# =========================================
-# PASSWORD GENERATOR
-# =========================================
-
-def generate_temporary_password():
-
-    characters = (
-        string.ascii_uppercase
-        + string.ascii_lowercase
-        + string.digits
-        + "@$!%*?&"
-    )
-
-    while True:
-        password = "".join(
-            secrets.choice(characters) for _ in range(12)
-        )
-
-        if valid_password(password):
-            return password
-
-
-# =========================================
-# DATABASE INITIALIZATION
-# =========================================
-
-def initialize_database():
-
-    connection = mysql.connector.connect(
-        host=DB_CONFIG["host"],
-        user=DB_CONFIG["user"],
-        password=DB_CONFIG["password"]
-    )
-
-    cursor = connection.cursor()
-
-    cursor.execute("CREATE DATABASE IF NOT EXISTS ems_db")
-
-    cursor.close()
-    connection.close()
-
-    connection = get_connection()
-    cursor = connection.cursor()
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            name VARCHAR(100) NOT NULL,
-            email VARCHAR(150) NOT NULL UNIQUE,
-            password VARCHAR(255) NOT NULL,
-            role ENUM('admin', 'employee') NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS employees (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            user_id INT UNIQUE,
-            name VARCHAR(100) NOT NULL,
-            email VARCHAR(150) NOT NULL UNIQUE,
-            phone VARCHAR(10),
-            department VARCHAR(100),
-            designation VARCHAR(100),
-            joining_date DATE,
-            FOREIGN KEY (user_id)
-                REFERENCES users(id)
-                ON DELETE CASCADE
-        )
-    """)
-
-    connection.commit()
-
-    admin_email = "admin@ems.com"
-
-    cursor.execute(
-        "SELECT id FROM users WHERE email = %s",
-        (admin_email,)
-    )
-
-    if cursor.fetchone() is None:
-
-        cursor.execute("""
-            INSERT INTO users (name, email, password, role)
-            VALUES (%s, %s, %s, 'admin')
-        """, (
-            "System Administrator",
-            admin_email,
-            generate_password_hash("Admin@123")
-        ))
-
-        connection.commit()
-
-    cursor.close()
-    connection.close()
-
-
-# =========================================
+# ==================================================
 # VALIDATION
-# =========================================
+# ==================================================
 
 def valid_password(password):
 
@@ -269,9 +160,154 @@ def valid_email(email):
     )
 
 
-# =========================================
+def generate_temporary_password():
+
+    characters = (
+        string.ascii_uppercase
+        + string.ascii_lowercase
+        + string.digits
+        + "@$!%*?&"
+    )
+
+    while True:
+        password = "".join(
+            secrets.choice(characters)
+            for _ in range(14)
+        )
+
+        if valid_password(password):
+            return password
+
+
+# ==================================================
+# DATABASE INITIALIZATION
+# ==================================================
+
+def initialize_database():
+
+    # Connect without selecting a database first.
+
+    connection = mysql.connector.connect(
+        host=DB_CONFIG["host"],
+        user=DB_CONFIG["user"],
+        password=DB_CONFIG["password"]
+    )
+
+    cursor = connection.cursor()
+
+    database_name = DB_CONFIG["database"]
+
+    if not re.fullmatch(r"[A-Za-z0-9_]+", database_name):
+        raise RuntimeError("Invalid database name in .env")
+
+    cursor.execute(
+        f"CREATE DATABASE IF NOT EXISTS `{database_name}`"
+    )
+
+    cursor.close()
+    connection.close()
+
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    # USERS TABLE
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(100) NOT NULL,
+            email VARCHAR(150) NOT NULL UNIQUE,
+            password VARCHAR(255) NOT NULL,
+            role ENUM('admin', 'employee') NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # EMPLOYEES TABLE
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS employees (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            user_id INT UNIQUE,
+            name VARCHAR(100) NOT NULL,
+            email VARCHAR(150) NOT NULL UNIQUE,
+            phone VARCHAR(10),
+            department VARCHAR(100),
+            designation VARCHAR(100),
+            joining_date DATE,
+            FOREIGN KEY (user_id)
+                REFERENCES users(id)
+                ON DELETE CASCADE
+        )
+    """)
+
+    # SINGLE-USE PASSWORD RESET TOKENS
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            user_id INT NOT NULL,
+            token_hash CHAR(64) NOT NULL UNIQUE,
+            expires_at DATETIME NOT NULL,
+            used_at DATETIME NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id)
+                REFERENCES users(id)
+                ON DELETE CASCADE
+        )
+    """)
+
+    connection.commit()
+
+    # Create initial admin only when credentials are configured.
+
+    admin_login_email = os.getenv(
+        "ADMIN_LOGIN_EMAIL", ""
+    ).strip().lower()
+
+    admin_initial_password = os.getenv(
+        "ADMIN_INITIAL_PASSWORD", ""
+    )
+
+    if admin_login_email and admin_initial_password:
+
+        if not valid_email(admin_login_email):
+            raise RuntimeError("Invalid ADMIN_LOGIN_EMAIL")
+
+        if not valid_password(admin_initial_password):
+            raise RuntimeError(
+                "ADMIN_INITIAL_PASSWORD must contain at least "
+                "8 characters, uppercase, lowercase, number "
+                "and special character."
+            )
+
+        cursor.execute(
+            "SELECT id FROM users WHERE email = %s",
+            (admin_login_email,)
+        )
+
+        if cursor.fetchone() is None:
+
+            cursor.execute("""
+                INSERT INTO users (name, email, password, role)
+                VALUES (%s, %s, %s, 'admin')
+            """, (
+                "System Administrator",
+                admin_login_email,
+                generate_password_hash(admin_initial_password)
+            ))
+
+            connection.commit()
+
+            print("Initial administrator account created.")
+
+    cursor.close()
+    connection.close()
+
+
+# ==================================================
 # LOGIN DECORATORS
-# =========================================
+# ==================================================
 
 def login_required(function):
 
@@ -279,7 +315,9 @@ def login_required(function):
     def wrapper(*args, **kwargs):
 
         if "user_id" not in session:
-            return redirect(url_for("login", role="employee"))
+            return redirect(
+                url_for("login", role="employee")
+            )
 
         return function(*args, **kwargs)
 
@@ -292,7 +330,9 @@ def admin_required(function):
     def wrapper(*args, **kwargs):
 
         if "user_id" not in session:
-            return redirect(url_for("login", role="admin"))
+            return redirect(
+                url_for("login", role="admin")
+            )
 
         if session.get("role") != "admin":
             flash("Admin access required.", "error")
@@ -303,9 +343,9 @@ def admin_required(function):
     return wrapper
 
 
-# =========================================
+# ==================================================
 # HOME / INDEX
-# =========================================
+# ==================================================
 
 @app.route("/")
 def index():
@@ -317,22 +357,29 @@ def index():
 
         return redirect(url_for("home"))
 
-    return redirect(url_for("login", role="employee"))
+    return redirect(
+        url_for("login", role="employee")
+    )
 
 
-# =========================================
+# ==================================================
 # LOGIN
-# =========================================
+# ==================================================
 
 @app.route("/login/<role>", methods=["GET", "POST"])
 def login(role):
 
-    if role not in ["admin", "employee"]:
-        return redirect(url_for("login", role="employee"))
+    if role not in ("admin", "employee"):
+        return redirect(
+            url_for("login", role="employee")
+        )
 
     if request.method == "POST":
 
-        email = request.form.get("email", "").strip().lower()
+        email = request.form.get(
+            "email", ""
+        ).strip().lower()
+
         password = request.form.get("password", "")
 
         connection = None
@@ -351,20 +398,28 @@ def login(role):
             user = cursor.fetchone()
 
         except Error as error:
+
             print("LOGIN DATABASE ERROR:", repr(error))
             flash("Database connection error.", "error")
-            return render_template("login.html", role=role)
+
+            return render_template(
+                "login.html",
+                role=role
+            )
 
         finally:
             if cursor:
                 cursor.close()
+
             if connection:
                 connection.close()
 
         if (
             user
             and user["role"] == role
-            and check_password_hash(user["password"], password)
+            and check_password_hash(
+                user["password"], password
+            )
         ):
 
             session.clear()
@@ -384,9 +439,9 @@ def login(role):
     return render_template("login.html", role=role)
 
 
-# =========================================
+# ==================================================
 # EMPLOYEE REGISTRATION
-# =========================================
+# ==================================================
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
@@ -396,17 +451,24 @@ def register():
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
-        confirm_password = request.form.get("confirm_password", "")
+        confirm_password = request.form.get(
+            "confirm_password", ""
+        )
         phone = request.form.get("phone", "").strip()
-        department = request.form.get("department", "").strip()
-        designation = request.form.get("designation", "").strip()
-        joining_date = request.form.get("joining_date", "")
+        department = request.form.get(
+            "department", ""
+        ).strip()
+        designation = request.form.get(
+            "designation", ""
+        ).strip()
+        joining_date = request.form.get(
+            "joining_date", ""
+        )
 
         if not all([
             name, email, password, confirm_password,
             phone, department, designation, joining_date
         ]):
-
             flash("Please fill in all fields.", "error")
             return redirect(url_for("register"))
 
@@ -419,17 +481,27 @@ def register():
             return redirect(url_for("register"))
 
         if not valid_password(password):
-
             flash(
                 "Password must contain at least 8 characters, "
                 "uppercase, lowercase, number and special character.",
                 "error"
             )
-
             return redirect(url_for("register"))
 
         if not valid_phone(phone):
-            flash("Enter a valid 10-digit mobile number.", "error")
+            flash(
+                "Enter a valid 10-digit mobile number.",
+                "error"
+            )
+            return redirect(url_for("register"))
+
+        try:
+            joining_date = datetime.strptime(
+                joining_date, "%Y-%m-%d"
+            ).date()
+
+        except ValueError:
+            flash("Enter a valid joining date.", "error")
             return redirect(url_for("register"))
 
         connection = None
@@ -440,7 +512,9 @@ def register():
             cursor = connection.cursor()
 
             cursor.execute("""
-                INSERT INTO users (name, email, password, role)
+                INSERT INTO users (
+                    name, email, password, role
+                )
                 VALUES (%s, %s, %s, 'employee')
             """, (
                 name,
@@ -476,19 +550,26 @@ def register():
             print("REGISTRATION DATABASE ERROR:", repr(error))
 
             if error.errno == 1062:
-                flash("This email is already registered.", "error")
+                flash(
+                    "This email is already registered.",
+                    "error"
+                )
             else:
-                flash("Registration failed. Please try again.", "error")
+                flash(
+                    "Registration failed. Please try again.",
+                    "error"
+                )
 
             return redirect(url_for("register"))
 
         finally:
             if cursor:
                 cursor.close()
+
             if connection:
                 connection.close()
 
-        # Welcome email to employee
+        # EMPLOYEE WELCOME EMAIL
 
         employee_email_sent = send_email(
             email,
@@ -508,13 +589,11 @@ EMS Administration
 """
         )
 
-        # Notification email to admin
-
-        admin_email_sent = False
+        # ADMIN NOTIFICATION EMAIL
 
         if ADMIN_EMAIL:
 
-            admin_email_sent = send_email(
+            send_email(
                 ADMIN_EMAIL,
                 "New Employee Registration",
                 f"""Hello Admin,
@@ -541,19 +620,20 @@ Employee Management System
             )
         else:
             flash(
-                "Registration successful, but welcome email could not be sent. "
-                "Please contact the administrator.",
+                "Registration successful, but welcome email could not be sent.",
                 "warning"
             )
 
-        return redirect(url_for("login", role="employee"))
+        return redirect(
+            url_for("login", role="employee")
+        )
 
     return render_template("register.html")
 
 
-# =========================================
+# ==================================================
 # EMPLOYEE HOME
-# =========================================
+# ==================================================
 
 @app.route("/home")
 @login_required
@@ -578,18 +658,23 @@ def home():
         cursor.close()
         connection.close()
 
-    return render_template("home.html", employee=employee)
+    return render_template(
+        "home.html",
+        employee=employee
+    )
 
 
-# =========================================
+# ==================================================
 # ADMIN DASHBOARD
-# =========================================
+# ==================================================
 
 @app.route("/admin")
 @admin_required
 def admin():
 
-    search = request.args.get("search", "").strip()
+    search = request.args.get(
+        "search", ""
+    ).strip()
 
     connection = get_connection()
     cursor = connection.cursor(dictionary=True)
@@ -601,9 +686,13 @@ def admin():
             cursor.execute("""
                 SELECT *
                 FROM employees
-                WHERE name LIKE %s OR department LIKE %s
+                WHERE name LIKE %s
+                   OR department LIKE %s
                 ORDER BY id ASC
-            """, (f"%{search}%", f"%{search}%"))
+            """, (
+                f"%{search}%",
+                f"%{search}%"
+            ))
 
         else:
 
@@ -625,7 +714,8 @@ def admin():
         cursor.execute("""
             SELECT COUNT(DISTINCT department) AS total
             FROM employees
-            WHERE department IS NOT NULL AND department != ''
+            WHERE department IS NOT NULL
+              AND department != ''
         """)
 
         total_departments = cursor.fetchone()["total"]
@@ -643,9 +733,9 @@ def admin():
     )
 
 
-# =========================================
+# ==================================================
 # ADD EMPLOYEE BY ADMIN
-# =========================================
+# ==================================================
 
 @app.route("/add_employee", methods=["POST"])
 @admin_required
@@ -654,15 +744,18 @@ def add_employee():
     name = request.form.get("name", "").strip()
     email = request.form.get("email", "").strip().lower()
     phone = request.form.get("phone", "").strip()
-    department = request.form.get("department", "").strip()
-    designation = request.form.get("designation", "").strip()
+    department = request.form.get(
+        "department", ""
+    ).strip()
+    designation = request.form.get(
+        "designation", ""
+    ).strip()
     joining_date = request.form.get("joining_date", "")
 
     if not all([
         name, email, phone,
         department, designation, joining_date
     ]):
-
         flash("Please complete all employee fields.", "error")
         return redirect(url_for("admin"))
 
@@ -672,6 +765,15 @@ def add_employee():
 
     if not valid_phone(phone):
         flash("Enter a valid 10-digit phone number.", "error")
+        return redirect(url_for("admin"))
+
+    try:
+        joining_date = datetime.strptime(
+            joining_date, "%Y-%m-%d"
+        ).date()
+
+    except ValueError:
+        flash("Enter a valid joining date.", "error")
         return redirect(url_for("admin"))
 
     temporary_password = generate_temporary_password()
@@ -684,7 +786,9 @@ def add_employee():
         cursor = connection.cursor()
 
         cursor.execute("""
-            INSERT INTO users (name, email, password, role)
+            INSERT INTO users (
+                name, email, password, role
+            )
             VALUES (%s, %s, %s, 'employee')
         """, (
             name,
@@ -717,7 +821,7 @@ def add_employee():
         if connection:
             connection.rollback()
 
-        print("ADD EMPLOYEE DATABASE ERROR:", repr(error))
+        print("ADD EMPLOYEE ERROR:", repr(error))
 
         if error.errno == 1062:
             flash("This email is already registered.", "error")
@@ -729,17 +833,16 @@ def add_employee():
     finally:
         if cursor:
             cursor.close()
+
         if connection:
             connection.close()
-
-    # Send temporary password to employee
 
     email_sent = send_email(
         email,
         "Your EMS Employee Account",
         f"""Hello {name},
 
-Your employee account has been created by the administrator.
+Your employee account has been created.
 
 Login email: {email}
 
@@ -753,26 +856,23 @@ EMS Administration
     )
 
     if email_sent:
-
         flash(
             "Employee added successfully. Temporary password sent by email.",
             "success"
         )
-
     else:
-
         flash(
             "Employee added, but email could not be sent. "
-            "Check SMTP settings before providing login credentials.",
-            "error"
+            "Contact the administrator to arrange account access.",
+            "warning"
         )
 
     return redirect(url_for("admin"))
 
 
-# =========================================
+# ==================================================
 # EDIT EMPLOYEE
-# =========================================
+# ==================================================
 
 @app.route("/edit_employee/<int:id>", methods=["GET", "POST"])
 @admin_required
@@ -800,25 +900,47 @@ def edit_employee(id):
             name = request.form.get("name", "").strip()
             email = request.form.get("email", "").strip().lower()
             phone = request.form.get("phone", "").strip()
-            department = request.form.get("department", "").strip()
-            designation = request.form.get("designation", "").strip()
-            joining_date = request.form.get("joining_date", "")
+            department = request.form.get(
+                "department", ""
+            ).strip()
+            designation = request.form.get(
+                "designation", ""
+            ).strip()
+            joining_date = request.form.get(
+                "joining_date", ""
+            )
 
             if not all([
                 name, email, phone,
                 department, designation, joining_date
             ]):
-
                 flash("Please fill in all fields.", "error")
-                return redirect(url_for("edit_employee", id=id))
+                return redirect(
+                    url_for("edit_employee", id=id)
+                )
 
             if not valid_email(email):
                 flash("Enter a valid email address.", "error")
-                return redirect(url_for("edit_employee", id=id))
+                return redirect(
+                    url_for("edit_employee", id=id)
+                )
 
             if not valid_phone(phone):
                 flash("Enter a valid phone number.", "error")
-                return redirect(url_for("edit_employee", id=id))
+                return redirect(
+                    url_for("edit_employee", id=id)
+                )
+
+            try:
+                joining_date = datetime.strptime(
+                    joining_date, "%Y-%m-%d"
+                ).date()
+
+            except ValueError:
+                flash("Enter a valid joining date.", "error")
+                return redirect(
+                    url_for("edit_employee", id=id)
+                )
 
             cursor.execute("""
                 UPDATE employees
@@ -830,8 +952,13 @@ def edit_employee(id):
                     joining_date = %s
                 WHERE id = %s
             """, (
-                name, email, phone, department,
-                designation, joining_date, id
+                name,
+                email,
+                phone,
+                department,
+                designation,
+                joining_date,
+                id
             ))
 
             cursor.execute("""
@@ -839,7 +966,9 @@ def edit_employee(id):
                 SET name = %s, email = %s
                 WHERE id = %s
             """, (
-                name, email, employee["user_id"]
+                name,
+                email,
+                employee["user_id"]
             ))
 
             connection.commit()
@@ -864,12 +993,15 @@ def edit_employee(id):
         cursor.close()
         connection.close()
 
-    return render_template("edit_employee.html", employee=employee)
+    return render_template(
+        "edit_employee.html",
+        employee=employee
+    )
 
 
-# =========================================
+# ==================================================
 # DELETE EMPLOYEE
-# =========================================
+# ==================================================
 
 @app.route("/delete_employee/<int:id>", methods=["POST"])
 @admin_required
@@ -904,6 +1036,7 @@ def delete_employee(id):
     except Error as error:
 
         connection.rollback()
+
         print("DELETE EMPLOYEE ERROR:", repr(error))
         flash("Could not delete employee.", "error")
 
@@ -914,9 +1047,9 @@ def delete_employee(id):
     return redirect(url_for("admin"))
 
 
-# =========================================
+# ==================================================
 # EMPLOYEE PROFILE
-# =========================================
+# ==================================================
 
 @app.route("/profile")
 @login_required
@@ -948,71 +1081,123 @@ def profile():
     )
 
 
-# =========================================
+# ==================================================
 # FORGOT PASSWORD
-# =========================================
+# ==================================================
 
 @app.route("/forgot_password", methods=["GET", "POST"])
 def forgot_password():
 
     if request.method == "POST":
 
-        email = request.form.get("email", "").strip().lower()
+        email = request.form.get(
+            "email", ""
+        ).strip().lower()
 
-        connection = get_connection()
-        cursor = connection.cursor(dictionary=True)
+        if not valid_email(email):
+            flash(
+                "If an employee account exists for that email, "
+                "a reset link will be sent.",
+                "success"
+            )
+            return redirect(url_for("forgot_password"))
+
+        connection = None
+        cursor = None
 
         try:
+            connection = get_connection()
+            cursor = connection.cursor(dictionary=True)
 
             cursor.execute("""
                 SELECT id, name, email
                 FROM users
-                WHERE email = %s AND role = 'employee'
+                WHERE email = %s
+                  AND role = 'employee'
             """, (email,))
 
             user = cursor.fetchone()
 
-        finally:
-            cursor.close()
-            connection.close()
+            if user:
 
-        # Do not reveal whether an account exists.
+                # Invalidate older unused tokens.
 
-        if user:
+                cursor.execute("""
+                    UPDATE password_reset_tokens
+                    SET used_at = NOW()
+                    WHERE user_id = %s
+                      AND used_at IS NULL
+                """, (user["id"],))
 
-            token = serializer.dumps(
-                email,
-                salt="ems-password-reset"
-            )
+                # Generate a random token.
 
-            reset_link = url_for(
-                "reset_password",
-                token=token,
-                _external=True
-            )
+                token = secrets.token_urlsafe(32)
 
-            email_sent = send_email(
-                email,
-                "EMS Password Reset",
-                f"""Hello {user['name']},
+                token_hash = hashlib.sha256(
+                    token.encode()
+                ).hexdigest()
+
+                expires_at = (
+                    datetime.now() + timedelta(minutes=30)
+                )
+
+                cursor.execute("""
+                    INSERT INTO password_reset_tokens (
+                        user_id, token_hash, expires_at
+                    )
+                    VALUES (%s, %s, %s)
+                """, (
+                    user["id"],
+                    token_hash,
+                    expires_at
+                ))
+
+                connection.commit()
+
+                reset_link = url_for(
+                    "reset_password",
+                    token=token,
+                    _external=True
+                )
+
+                email_sent = send_email(
+                    email,
+                    "EMS Password Reset",
+                    f"""Hello {user['name']},
 
 We received a request to reset your EMS password.
 
-Click the link below to choose a new password:
+Click the link below to create a new password:
 
 {reset_link}
 
-This link expires in 30 minutes.
+This link expires in 30 minutes and can only be used once.
 
-If you did not request this, you can ignore this email.
+If you did not request this, please ignore this email.
 
 Regards,
 EMS Administration
 """
-            )
+                )
 
-            if not email_sent:
-                print("PASSWORD RESET EMAIL COULD NOT BE SENT.")
+                if not email_sent:
+                    print("RESET EMAIL DELIVERY FAILED")
+
+        except Error as error:
+
+            if connection:
+                connection.rollback()
+
+            print("FORGOT PASSWORD ERROR:", repr(error))
+
+        finally:
+            if cursor:
+                cursor.close()
+
+            if connection:
+                connection.close()
+
+        # Do not reveal whether an account exists.
 
         flash(
             "If an employee account exists for that email, "
@@ -1025,87 +1210,158 @@ EMS Administration
     return render_template("forgot_password.html")
 
 
-# =========================================
+# ==================================================
 # RESET PASSWORD
-# =========================================
+# ==================================================
 
 @app.route("/reset_password/<token>", methods=["GET", "POST"])
 def reset_password(token):
 
+    token_hash = hashlib.sha256(
+        token.encode()
+    ).hexdigest()
+
+    connection = get_connection()
+    cursor = connection.cursor(dictionary=True)
+
     try:
 
-        email = serializer.loads(
-            token,
-            salt="ems-password-reset",
-            max_age=1800
+        cursor.execute("""
+            SELECT
+                password_reset_tokens.id AS token_id,
+                password_reset_tokens.user_id,
+                users.email
+            FROM password_reset_tokens
+            INNER JOIN users
+                ON users.id = password_reset_tokens.user_id
+            WHERE password_reset_tokens.token_hash = %s
+              AND password_reset_tokens.used_at IS NULL
+              AND password_reset_tokens.expires_at > NOW()
+              AND users.role = 'employee'
+        """, (token_hash,))
+
+        reset_record = cursor.fetchone()
+
+    finally:
+        cursor.close()
+        connection.close()
+
+    if not reset_record:
+
+        flash(
+            "Invalid, expired or already used reset link. "
+            "Please request a new one.",
+            "error"
         )
 
-    except SignatureExpired:
-
-        flash("Password reset link expired. Request a new one.", "error")
-        return redirect(url_for("forgot_password"))
-
-    except BadSignature:
-
-        flash("Invalid password reset link.", "error")
         return redirect(url_for("forgot_password"))
 
     if request.method == "POST":
 
         password = request.form.get("password", "")
-        confirm_password = request.form.get("confirm_password", "")
+        confirm_password = request.form.get(
+            "confirm_password", ""
+        )
 
         if password != confirm_password:
-
             flash("Passwords do not match.", "error")
-            return redirect(url_for("reset_password", token=token))
+            return redirect(
+                url_for("reset_password", token=token)
+            )
 
         if not valid_password(password):
-
             flash(
                 "Password must contain at least 8 characters, "
                 "uppercase, lowercase, number and special character.",
                 "error"
             )
-
-            return redirect(url_for("reset_password", token=token))
+            return redirect(
+                url_for("reset_password", token=token)
+            )
 
         connection = get_connection()
         cursor = connection.cursor()
 
         try:
 
+            # Atomically use the token only once.
+
+            cursor.execute("""
+                UPDATE password_reset_tokens
+                SET used_at = NOW()
+                WHERE id = %s
+                  AND used_at IS NULL
+                  AND expires_at > NOW()
+            """, (reset_record["token_id"],))
+
+            if cursor.rowcount != 1:
+                connection.rollback()
+                flash(
+                    "Reset link expired or already used.",
+                    "error"
+                )
+                return redirect(
+                    url_for("forgot_password")
+                )
+
             cursor.execute("""
                 UPDATE users
                 SET password = %s
-                WHERE email = %s AND role = 'employee'
+                WHERE id = %s
+                  AND role = 'employee'
             """, (
                 generate_password_hash(password),
-                email
+                reset_record["user_id"]
             ))
+
+            if cursor.rowcount != 1:
+                connection.rollback()
+                flash("Could not update password.", "error")
+                return redirect(
+                    url_for("forgot_password")
+                )
+
+            # Invalidate any other outstanding reset links.
+
+            cursor.execute("""
+                UPDATE password_reset_tokens
+                SET used_at = NOW()
+                WHERE user_id = %s
+                  AND used_at IS NULL
+            """, (reset_record["user_id"],))
 
             connection.commit()
 
-            if cursor.rowcount == 0:
-                flash("Employee account not found.", "error")
-            else:
-                flash(
-                    "Password reset successfully. Please login.",
-                    "success"
-                )
+            flash(
+                "Password reset successfully. Please login.",
+                "success"
+            )
+
+            return redirect(
+                url_for("login", role="employee")
+            )
+
+        except Error as error:
+
+            connection.rollback()
+
+            print("RESET PASSWORD ERROR:", repr(error))
+            flash("Could not reset password. Please try again.", "error")
 
         finally:
             cursor.close()
             connection.close()
 
-        return redirect(url_for("login", role="employee"))
+        return redirect(
+            url_for("forgot_password")
+        )
 
     return render_template("reset_password.html")
 
 
-# =========================================
+# ==================================================
 # DOWNLOAD EXCEL
-# =========================================
+# ==================================================
 
 @app.route("/download_excel")
 @admin_required
@@ -1117,8 +1373,9 @@ def download_excel():
     try:
 
         cursor.execute("""
-            SELECT id, name, email, phone,
-                   department, designation, joining_date
+            SELECT
+                id, name, email, phone,
+                department, designation, joining_date
             FROM employees
             ORDER BY id ASC
         """)
@@ -1170,23 +1427,28 @@ def download_excel():
     )
 
 
-# =========================================
+# ==================================================
 # LOGOUT
-# =========================================
+# ==================================================
 
 @app.route("/logout")
 def logout():
 
     session.clear()
 
-    flash("You have logged out successfully.", "success")
+    flash(
+        "You have logged out successfully.",
+        "success"
+    )
 
-    return redirect(url_for("login", role="employee"))
+    return redirect(
+        url_for("login", role="employee")
+    )
 
 
-# =========================================
+# ==================================================
 # RUN APPLICATION
-# =========================================
+# ==================================================
 
 if __name__ == "__main__":
 
@@ -1197,14 +1459,16 @@ if __name__ == "__main__":
         print("\n===================================")
         print("EMS DATABASE CONNECTED SUCCESSFULLY")
         print("===================================")
-        print("Admin Email: admin@ems.com")
-        print("Admin Password: Admin@123")
         print("Open: http://127.0.0.1:5000")
         print("===================================\n")
 
-        app.run(debug=True)
+        app.run(
+            host="127.0.0.1",
+            port=int(os.getenv("PORT", 5000)),
+            debug=os.getenv("FLASK_DEBUG", "false").lower() == "true"
+        )
 
     except Error as error:
 
-        print("MySQL connection failed:", repr(error))
-        print("Please check your MySQL configuration.")
+        print("MYSQL CONNECTION FAILED:", repr(error))
+        print("Check your MySQL configuration in .env")

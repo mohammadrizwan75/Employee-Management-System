@@ -1,99 +1,150 @@
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>EMS - Employee Profile</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body>
 
+    <!-- NAVIGATION -->
+
     <nav class="navbar">
+
         <div class="nav-brand">EMS</div>
 
         <div class="nav-links">
             <a href="{{ url_for('home') }}">Home</a>
             <a href="{{ url_for('profile') }}">My Profile</a>
-            <a href="{{ url_for('logout') }}" class="logout-btn">Logout</a>
+            <a href="{{ url_for('logout') }}" class="logout-btn">
+                Logout
+            </a>
         </div>
+
     </nav>
+
 
     <main class="dashboard-container">
 
+        <!-- PAGE HEADING -->
+
         <div class="welcome-section">
+
             <div>
                 <h1>My Profile</h1>
                 <p>View your employee information.</p>
             </div>
+
             <span class="role-badge">Employee</span>
+
         </div>
+
+
+        <!-- PROFILE DETAILS -->
 
         <section class="dashboard-card profile-card">
 
             {% if employee %}
 
                 <div class="profile-heading">
+
                     <div class="profile-avatar">
-                        {{ employee.name[0]|upper }}
+                        {{ (employee['name'] or 'E')[0]|upper }}
                     </div>
 
                     <div>
-                        <h2>{{ employee.name }}</h2>
-                        <p>{{ employee.designation or 'Employee' }}</p>
+                        <h2>{{ employee['name'] or 'Employee' }}</h2>
+
+                        <p>
+                            {{ employee['designation'] or 'Employee' }}
+                        </p>
                     </div>
+
                 </div>
+
+
+                <!-- EMPLOYEE INFORMATION -->
 
                 <div class="details-grid">
 
                     <div class="detail-item">
                         <span>Employee ID</span>
-                        <strong>{{ employee.id }}</strong>
+                        <strong>{{ employee['id'] }}</strong>
                     </div>
 
                     <div class="detail-item">
                         <span>Full Name</span>
-                        <strong>{{ employee.name }}</strong>
+                        <strong>{{ employee['name'] or 'Not provided' }}</strong>
                     </div>
 
                     <div class="detail-item">
                         <span>Email Address</span>
-                        <strong>{{ employee.email }}</strong>
+                        <strong>{{ employee['email'] or 'Not provided' }}</strong>
                     </div>
 
                     <div class="detail-item">
                         <span>Mobile Number</span>
-                        <strong>{{ employee.phone or 'Not provided' }}</strong>
+                        <strong>{{ employee['phone'] or 'Not provided' }}</strong>
                     </div>
 
                     <div class="detail-item">
                         <span>Department</span>
-                        <strong>{{ employee.department or 'Not provided' }}</strong>
+                        <strong>{{ employee['department'] or 'Not provided' }}</strong>
                     </div>
 
                     <div class="detail-item">
                         <span>Designation</span>
-                        <strong>{{ employee.designation or 'Not provided' }}</strong>
+                        <strong>{{ employee['designation'] or 'Not provided' }}</strong>
                     </div>
 
                     <div class="detail-item">
                         <span>Date of Joining</span>
-                        <strong>{{ employee.joining_date or 'Not provided' }}</strong>
+                        <strong>{{ employee['joining_date'] or 'Not provided' }}</strong>
                     </div>
 
                 </div>
 
+
             {% else %}
-                <p>Employee profile not found. Please contact HR.</p>
+
+                <div class="empty-state">
+                    <h3>Profile Not Found</h3>
+                    <p>
+                        Your employee profile could not be found.
+                        Please contact HR or the administrator.
+                    </p>
+                </div>
+
             {% endif %}
 
-            <a href="{{ url_for('home') }}" class="secondary-btn link-btn">
-                Back to Home
-            </a>
+
+            <!-- BACK BUTTON -->
+
+            <div class="form-actions">
+
+                <a href="{{ url_for('home') }}"
+                   class="secondary-btn link-btn">
+                    Back to Home
+                </a>
+
+            </div>
 
         </section>
 
     </main>
 
+
+    <!-- JAVASCRIPT -->
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+
 </body>
+
 </html>

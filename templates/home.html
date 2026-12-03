@@ -1,66 +1,117 @@
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>EMS - Home</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body>
 
+    <!-- NAVIGATION BAR -->
+
     <nav class="navbar">
+
         <div class="nav-brand">EMS</div>
 
         <div class="nav-links">
+
             <a href="{{ url_for('home') }}">Home</a>
+
             <a href="{{ url_for('profile') }}">My Profile</a>
+
             {% if session.get('role') == 'admin' %}
                 <a href="{{ url_for('admin') }}">Admin Dashboard</a>
             {% endif %}
-            <a href="{{ url_for('logout') }}" class="logout-btn">Logout</a>
+
+            <a href="{{ url_for('logout') }}" class="logout-btn">
+                Logout
+            </a>
+
         </div>
+
     </nav>
+
+
+    <!-- MAIN DASHBOARD -->
 
     <main class="dashboard-container">
 
+        <!-- WELCOME SECTION -->
+
         <div class="welcome-section">
+
             <div>
-                <h1>Welcome, {{ session.get('name', 'User') }}!</h1>
-                <p>Welcome to your Employee Management System.</p>
+                <h1>
+                    Welcome, {{ session.get('name', 'User') }}!
+                </h1>
+
+                <p>
+                    Welcome to your Employee Management System.
+                </p>
             </div>
 
             <span class="role-badge">
                 {{ session.get('role', 'employee')|capitalize }}
             </span>
+
         </div>
 
+
+        <!-- FLASH MESSAGES -->
+
         {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div class="alert {{ category }}">
-                        {{ message }}
-                    </div>
-                {% endfor %}
-            {% endif %}
+
+            {% for category, message in messages %}
+
+                <div class="alert {{ category }}">
+                    {{ message }}
+                </div>
+
+            {% endfor %}
+
         {% endwith %}
+
+
+        <!-- ADMIN DASHBOARD VIEW -->
 
         {% if session.get('role') == 'admin' %}
 
             <div class="dashboard-card">
+
                 <h2>Admin Access</h2>
-                <p>Manage employee records, add new employees, edit details and remove records.</p>
-                <a href="{{ url_for('admin') }}" class="primary-btn link-btn">
+
+                <p>
+                    Manage employee records, add new employees,
+                    edit employee details and remove records.
+                </p>
+
+                <a href="{{ url_for('admin') }}"
+                   class="primary-btn link-btn">
+
                     Open Admin Dashboard
+
                 </a>
+
             </div>
+
+
+        <!-- EMPLOYEE DASHBOARD VIEW -->
 
         {% else %}
 
             <div class="dashboard-card">
+
                 <h2>My Employee Details</h2>
 
                 {% if employee %}
+
                     <div class="details-grid">
 
                         <div class="detail-item">
@@ -80,32 +131,50 @@
 
                         <div class="detail-item">
                             <span>Mobile Number</span>
-                            <strong>{{ employee.phone or 'Not provided' }}</strong>
+                            <strong>
+                                {{ employee.phone or 'Not provided' }}
+                            </strong>
                         </div>
 
                         <div class="detail-item">
                             <span>Department</span>
-                            <strong>{{ employee.department or 'Not provided' }}</strong>
+                            <strong>
+                                {{ employee.department or 'Not provided' }}
+                            </strong>
                         </div>
 
                         <div class="detail-item">
                             <span>Designation</span>
-                            <strong>{{ employee.designation or 'Not provided' }}</strong>
+                            <strong>
+                                {{ employee.designation or 'Not provided' }}
+                            </strong>
                         </div>
 
                         <div class="detail-item">
                             <span>Date of Joining</span>
-                            <strong>{{ employee.joining_date or 'Not provided' }}</strong>
+                            <strong>
+                                {{ employee.joining_date or 'Not provided' }}
+                            </strong>
                         </div>
 
                     </div>
 
-                    <a href="{{ url_for('profile') }}" class="secondary-btn link-btn">
+
+                    <a href="{{ url_for('profile') }}"
+                       class="secondary-btn link-btn">
+
                         View Full Profile
+
                     </a>
 
+
                 {% else %}
-                    <p>Employee details are not available yet. Please contact HR.</p>
+
+                    <p>
+                        Employee details are not available yet.
+                        Please contact HR.
+                    </p>
+
                 {% endif %}
 
             </div>
@@ -114,6 +183,10 @@
 
     </main>
 
+
+    <!-- JAVASCRIPT -->
+
     <script src="{{ url_for('static', filename='script.js') }}"></script>
+
 </body>
 </html>
